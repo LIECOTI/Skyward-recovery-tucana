@@ -19,8 +19,8 @@ on:
         default: '134217728'
 
 env:
-  RETROFIT_ZIP_URL: 'https://github.com/LIECOTI/tucana-orangefox/releases/download/OFOXRETRSTABLE/OrangeFox-R12.0_1_Retrofit-Unofficial-tucana.zip'
-  STANDARD_ZIP_URL: 'https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.2.0.RFDMIXM/miui_TUCANAGlobal_V13.0.2.0.RFDMIXM_30046080e8_11.0.zip'
+  RETROFIT_URL: 'https://github.com/LIECOTI/tucana-orangefox/releases/download/OFOXRETRSTABLE/OrangeFox-R12.0_1_Retrofit-Unofficial-tucana.zip'
+  STANDARD_URL: 'https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.2.0.RFDMIXM/tucana_global_images_V13.0.2.0.RFDMIXM_20220908.0000.00_11.0_global_feef0e8faf.tgz'
   RETROFIT_API: '30'
   STANDARD_API: '28'
 
@@ -109,27 +109,48 @@ jobs:
             cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward --target-dir "$bin_dir"
             RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward-system-init --target-dir "$init_dir"
 
-            local dl="stock/${name}-input.zip"
-            curl -L --fail --retry 3 -A "Mozilla/5.0" "$src_url" -o "$dl"
-
             local base_img="stock/recovery-${name}.img"
-            if unzip -t "$dl" >/dev/null 2>&1; then
-              local entry
-              entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery\.img$' | head -n 1 || true)"
-              if [ -z "$entry" ]; then
-                entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery.*\.img$' | head -n 1 || true)"
-              fi
-              if [ -z "$entry" ]; then
-                echo "recovery.img not found inside zip for ${name}. Relevant entries:"
-                unzip -Z1 "$dl" | grep -iE '\.(img|p|bin)$' || true
-                exit 1
-              fi
-              echo "Extracting ${entry} for ${name}"
-              unzip -p "$dl" "$entry" > "$base_img"
-              rm -f "$dl"
-            else
-              mv "$dl" "$base_img"
-            fi
+            case "$src_url" in
+              *.tgz|*.tar.gz)
+                rm -rf "stock/tgz-${name}"
+                mkdir -p "stock/tgz-${name}"
+                set +o pipefail
+                curl -L --fail --retry 3 -sS -A "Mozilla/5.0" "$src_url" \
+                  | tar -xz -C "stock/tgz-${name}" --wildcards --occurrence=1 '*/images/recovery.img' || true
+                set -o pipefail
+                local found
+                found="$(find "stock/tgz-${name}" -type f -name 'recovery.img' | head -n 1 || true)"
+                if [ -z "$found" ] || [ ! -s "$found" ]; then
+                  echo "recovery.img not found in tgz stream for ${name}"
+                  exit 1
+                fi
+                mv "$found" "$base_img"
+                rm -rf "stock/tgz-${name}"
+                ;;
+              *)
+                local dl="stock/${name}-input.zip"
+                curl -L --fail --retry 3 -A "Mozilla/5.0" "$src_url" -o "$dl"
+                if unzip -t "$dl" >/dev/null 2>&1; then
+                  local entry
+                  entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery\.img$' | head -n 1 || true)"
+                  if [ -z "$entry" ]; then
+                    entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery.*\.img$' | head -n 1 || true)"
+                  fi
+                  if [ -z "$entry" ]; then
+                    echo "recovery.img not found inside zip for ${name}. Relevant entries:"
+                    unzip -Z1 "$dl" | grep -iE '\.(img|p|bin)$' || true
+                    exit 1
+                  fi
+                  unzip -p "$dl" "$entry" > "$base_img"
+                  rm -f "$dl"
+                else
+                  mv "$dl" "$base_img"
+                fi
+                ;;
+            esac
+
+            ls -lh "$base_img"
+            sha256sum "$base_img"
 
             local out_img="out/skyward-tucana-${name}.img"
             local pack_args=(
@@ -153,10 +174,10 @@ jobs:
           }
 
           if [ "$VARIANT" = "retrofit" ] || [ "$VARIANT" = "both" ]; then
-            build_and_pack "retrofit" "${RETROFIT_ZIP_URL}" "${RETROFIT_API}"
+            build_and_pack "retrofit" "${RETROFIT_URL}" "${RETROFIT_API}"
           fi
           if [ "$VARIANT" = "standard" ] || [ "$VARIANT" = "both" ]; then
-            build_and_pack "standard" "${STANDARD_ZIP_URL}" "${STANDARD_API}"
+            build_and_pack "standard" "${STANDARD_URL}" "${STANDARD_API}"
           fi
 
       - name: Upload artifacts
