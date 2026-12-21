@@ -11,16 +11,16 @@ on:
           - both
           - retrofit
           - standard
-        default: both
+        default: standard
       partition_size:
-        description: 'BOARD_RECOVERYIMAGE_PARTITION_SIZE in bytes (optional)'
+        description: 'BOARD_RECOVERYIMAGE_PARTITION_SIZE in bytes'
         required: false
         type: string
-        default: ''
+        default: '134217728'
 
 env:
   RETROFIT_ZIP_URL: 'https://github.com/LIECOTI/tucana-orangefox/releases/download/OFOXRETRSTABLE/OrangeFox-R12.0_1_Retrofit-Unofficial-tucana.zip'
-  STANDARD_ZIP_URL: 'https://dl.orangefox.download/60d4b7241dad67bacebb974f'
+  STANDARD_ZIP_URL: 'https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.2.0.RFDMIXM/miui_TUCANAGlobal_V13.0.2.0.RFDMIXM_30046080e8_11.0.zip'
   RETROFIT_API: '30'
   STANDARD_API: '28'
 
@@ -109,28 +109,26 @@ jobs:
             cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward --target-dir "$bin_dir"
             RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward-system-init --target-dir "$init_dir"
 
-            local dl="stock/${name}-input"
+            local dl="stock/${name}-input.zip"
             curl -L --fail --retry 3 -A "Mozilla/5.0" "$src_url" -o "$dl"
 
             local base_img="stock/recovery-${name}.img"
             if unzip -t "$dl" >/dev/null 2>&1; then
-              rm -rf "stock/unzip-${name}"
-              mkdir -p "stock/unzip-${name}"
-              unzip -oq "$dl" -d "stock/unzip-${name}"
-              if [ -f "stock/unzip-${name}/recovery.img" ]; then
-                cp "stock/unzip-${name}/recovery.img" "$base_img"
-              else
-                local found
-                found="$(find "stock/unzip-${name}" -maxdepth 2 -type f -name 'recovery*.img' | head -n 1 || true)"
-                if [ -z "$found" ]; then
-                  echo "recovery.img not found in zip for ${name}"
-                  find "stock/unzip-${name}" -maxdepth 3
-                  exit 1
-                fi
-                cp "$found" "$base_img"
+              local entry
+              entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery\.img$' | head -n 1 || true)"
+              if [ -z "$entry" ]; then
+                entry="$(unzip -Z1 "$dl" | grep -iE '(^|/)recovery.*\.img$' | head -n 1 || true)"
               fi
+              if [ -z "$entry" ]; then
+                echo "recovery.img not found inside zip for ${name}. Relevant entries:"
+                unzip -Z1 "$dl" | grep -iE '\.(img|p|bin)$' || true
+                exit 1
+              fi
+              echo "Extracting ${entry} for ${name}"
+              unzip -p "$dl" "$entry" > "$base_img"
+              rm -f "$dl"
             else
-              cp "$dl" "$base_img"
+              mv "$dl" "$base_img"
             fi
 
             local out_img="out/skyward-tucana-${name}.img"
