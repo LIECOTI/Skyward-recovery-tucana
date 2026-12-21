@@ -25,7 +25,7 @@ efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
 version = "V13.0.2.0.RFDMIXM"
 package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.2.0.RFDMIXM/miui_TUCANAGlobal_V13.0.2.0.RFDMIXM_30046080e8_11.0.zip"
 recovery = "0000000000000000000000000000000000000000000000000000000000000000"
-partition_size = 67108864
+partition_size = 134217728
 
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"
