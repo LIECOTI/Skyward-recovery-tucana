@@ -28,8 +28,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout overlay repository
         uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Checkout skywardMIX2
+        uses: actions/checkout@v4
+        with:
+          repository: 6ewjso6-gif/skywardMIX2
+          path: skyward
+
+      - name: Apply device configs from overlay
+        run: |
+          if [ -d overlay/devices ]; then
+            cp -v overlay/devices/*.toml skyward/devices/ || true
+          fi
 
       - name: Install system dependencies
         run: |
@@ -37,6 +51,7 @@ jobs:
           sudo apt-get install -y lz4 unzip curl
 
       - name: Setup Rust toolchain from rust-toolchain.toml
+        working-directory: skyward
         run: |
           rustup target add aarch64-linux-android
           rustc --version
@@ -44,6 +59,8 @@ jobs:
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: skyward
 
       - name: Install Android NDK r29
         uses: nttld/setup-ndk@v1
@@ -58,10 +75,12 @@ jobs:
           tool: cargo-ndk
 
       - name: Build host packer
+        working-directory: skyward
         run: cargo build --release -p skyward-pack
 
       - name: Build device binaries and pack Skyward
         shell: bash
+        working-directory: skyward
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -146,4 +165,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: skyward-tucana-${{ inputs.variant }}
-          path: out/*
+          path: skyward/out/*
