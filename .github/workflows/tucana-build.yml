@@ -1,0 +1,149 @@
+name: Build Skyward for tucana
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Build variant'
+        required: true
+        type: choice
+        options:
+          - both
+          - retrofit
+          - standard
+        default: both
+      partition_size:
+        description: 'BOARD_RECOVERYIMAGE_PARTITION_SIZE in bytes (optional)'
+        required: false
+        type: string
+        default: ''
+
+env:
+  RETROFIT_ZIP_URL: 'https://github.com/LIECOTI/tucana-orangefox/releases/download/OFOXRETRSTABLE/OrangeFox-R12.0_1_Retrofit-Unofficial-tucana.zip'
+  STANDARD_ZIP_URL: 'https://dl.orangefox.download/60d4b7241dad67bacebb974f'
+  RETROFIT_API: '30'
+  STANDARD_API: '28'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lz4 unzip curl
+
+      - name: Setup Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup target add aarch64-linux-android
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Android NDK r29
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r29
+          add-to-path: true
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build host packer
+        run: cargo build --release -p skyward-pack
+
+      - name: Build device binaries and pack Skyward
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          VARIANT: ${{ inputs.variant }}
+          PARTITION_SIZE: ${{ inputs.partition_size }}
+        run: |
+          set -euo pipefail
+          mkdir -p stock out
+
+          build_and_pack() {
+            local name="$1"
+            local src_url="$2"
+            local api="$3"
+            local cfg="devices/tucana-${name}.toml"
+            if [ ! -f "$cfg" ]; then
+              cfg="devices/tucana.toml"
+            fi
+            if [ ! -f "$cfg" ]; then
+              echo "Missing device config: devices/tucana-${name}.toml or devices/tucana.toml"
+              exit 1
+            fi
+
+            local bin_dir="target/api-${api}"
+            local init_dir="target/system-init-api-${api}"
+
+            cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward --target-dir "$bin_dir"
+            RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform "$api" build --release -p skyward-system-init --target-dir "$init_dir"
+
+            local dl="stock/${name}-input"
+            curl -L --fail --retry 3 -A "Mozilla/5.0" "$src_url" -o "$dl"
+
+            local base_img="stock/recovery-${name}.img"
+            if unzip -t "$dl" >/dev/null 2>&1; then
+              rm -rf "stock/unzip-${name}"
+              mkdir -p "stock/unzip-${name}"
+              unzip -oq "$dl" -d "stock/unzip-${name}"
+              if [ -f "stock/unzip-${name}/recovery.img" ]; then
+                cp "stock/unzip-${name}/recovery.img" "$base_img"
+              else
+                local found
+                found="$(find "stock/unzip-${name}" -maxdepth 2 -type f -name 'recovery*.img' | head -n 1 || true)"
+                if [ -z "$found" ]; then
+                  echo "recovery.img not found in zip for ${name}"
+                  find "stock/unzip-${name}" -maxdepth 3
+                  exit 1
+                fi
+                cp "$found" "$base_img"
+              fi
+            else
+              cp "$dl" "$base_img"
+            fi
+
+            local out_img="out/skyward-tucana-${name}.img"
+            local pack_args=(
+              recovery
+              --stock "$base_img"
+              --binary "${bin_dir}/aarch64-linux-android/release/skyward"
+              --system-init "${init_dir}/aarch64-linux-android/release/system-init"
+              --config "$cfg"
+              --font resources/fonts/MiSansVF.ttf
+              --mono resources/fonts/KirkMono-Regular.ttf
+              --mono-license resources/fonts/KirkMono-OFL.txt
+              --out "$out_img"
+            )
+            if [ -n "$PARTITION_SIZE" ]; then
+              pack_args+=(--partition-size "$PARTITION_SIZE")
+            fi
+
+            target/release/skyward-pack "${pack_args[@]}"
+            sha256sum "$out_img" > "${out_img}.sha256"
+            ls -lh "$out_img"
+          }
+
+          if [ "$VARIANT" = "retrofit" ] || [ "$VARIANT" = "both" ]; then
+            build_and_pack "retrofit" "${RETROFIT_ZIP_URL}" "${RETROFIT_API}"
+          fi
+          if [ "$VARIANT" = "standard" ] || [ "$VARIANT" = "both" ]; then
+            build_and_pack "standard" "${STANDARD_ZIP_URL}" "${STANDARD_API}"
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: skyward-tucana-${{ inputs.variant }}
+          path: out/*
