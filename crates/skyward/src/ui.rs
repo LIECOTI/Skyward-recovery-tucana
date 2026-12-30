@@ -2471,7 +2471,7 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     }
                     Effect::StopBackup => backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
                     Effect::ReadUpdate => {
-                        let slot = info.slot.context("only an A/B phone has an update to merge")?;
+                        let Some(slot) = info.slot else { continue };
                         // A merge followed tells where it stands itself.
                         if merger.is_none() {
                             app.set_update(skyward_vab::standing(slot)?);

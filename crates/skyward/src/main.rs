@@ -521,7 +521,14 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<()> {
     // The drivers ask for their firmware by name, and the kernel looks only
     // in folders of its own unless told to pass on what it does not find
     // there to ueventd, which looks in the recovery's firmware folders.
-    std::fs::write(FIRMWARE_FALLBACK, "1").with_context(|| format!("write 1 to {FIRMWARE_FALLBACK}"))?;
+    match std::fs::write(FIRMWARE_FALLBACK, "1") {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            skyward_sys::kmsg(&format!("{FIRMWARE_FALLBACK} not present on this kernel, skipping"))?;
+        }
+        Err(e) => return Err(e).with_context(|| format!("write 1 to {FIRMWARE_FALLBACK}")),
+    }
+    ensure_binderfs()?;
     if let Some(firmware) = &cfg.firmware {
         mount_firmware(&firmware.partition)?;
     }
@@ -961,5 +968,31 @@ fn modules(source: &str) -> Result<()> {
     for m in &order {
         println!("  {m}");
     }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn ensure_binderfs() -> Result<()> {
+    if Path::new("/dev/binder").exists() {
+        return Ok(());
+    }
+    let dir = Path::new("/dev/binderfs");
+    std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+    if !skyward_block::mount::is_mount_point(dir)? {
+        skyward_block::mount::mount(Path::new("binder"), dir, "binder", &[])
+            .context("mount binderfs")?;
+    }
+    for name in ["binder", "hwbinder", "vndbinder"] {
+        let target = dir.join(name);
+        let link = Path::new("/dev").join(name);
+        if target.exists() {
+            let _ = std::fs::set_permissions(&target, std::os::unix::fs::PermissionsExt::from_mode(0o666));
+            if !link.exists() {
+                std::os::unix::fs::symlink(&target, &link)
+                    .with_context(|| format!("link {} -> {}", link.display(), target.display()))?;
+            }
+        }
+    }
+    skyward_sys::kmsg("binderfs mounted at /dev/binderfs")?;
     Ok(())
 }
