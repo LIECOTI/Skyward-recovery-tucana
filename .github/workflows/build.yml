@@ -11,11 +11,11 @@ on:
       stock_url:
         description: "Official MIUI Fastboot .tgz or direct stock recovery.img URL (optional)"
         required: false
-        default: "https://cdnorg.d.miui.com/V13.0.2.0.RFDMIXM/tucana_global_images_V13.0.2.0.RFDMIXM_20220908.0000.00_11.0_global_feef0e8faf.tgz"
+        default: "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.3.0.RFDRUXM/tucana_ru_global_images_V13.0.3.0.RFDRUXM_20220915.0000.00_11.0_global_becf63a4a6.tgz"
       stock_version:
         description: "Stock MIUI version label for output filename"
         required: false
-        default: "V13.0.2.0.RFDMIXM"
+        default: "V13.0.3.0.RFDRUXM"
       partition_size:
         description: "Recovery partition size in bytes (BOARD_RECOVERYIMAGE_PARTITION_SIZE)"
         required: false
@@ -32,8 +32,8 @@ env:
   CARGO_TERM_COLOR: always
   DEVICE: tucana
   API_LEVEL: "28"
-  DEFAULT_STOCK_URL: "https://cdnorg.d.miui.com/V13.0.2.0.RFDMIXM/tucana_global_images_V13.0.2.0.RFDMIXM_20220908.0000.00_11.0_global_feef0e8faf.tgz"
-  DEFAULT_STOCK_VERSION: "V13.0.2.0.RFDMIXM"
+  DEFAULT_STOCK_URL: "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/V13.0.3.0.RFDRUXM/tucana_ru_global_images_V13.0.3.0.RFDRUXM_20220915.0000.00_11.0_global_becf63a4a6.tgz"
+  DEFAULT_STOCK_VERSION: "V13.0.3.0.RFDRUXM"
   DEFAULT_PARTITION_SIZE: "134217728"
 
 jobs:
