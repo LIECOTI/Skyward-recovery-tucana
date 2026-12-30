@@ -115,15 +115,15 @@ jobs:
             extracted=0
             for u in "${urls[@]}"; do
               echo "Trying: $u"
-              if curl -fSL --retry 3 --connect-timeout 20 "$u" | tar -xzv --wildcards '*images/recovery.img' -C stock/; then
-                found=$(find stock -type f -name 'recovery.img' | head -n 1)
-                if [ -n "$found" ] && [ -s "$found" ]; then
-                  if [ "$found" != "stock/recovery.img" ]; then
-                    mv "$found" stock/recovery.img
-                  fi
-                  extracted=1
-                  break
+              curl -fSL --retry 3 --connect-timeout 20 "$u" | tar -xzv --wildcards '*images/recovery.img' -C stock/ || true
+              found=$(find stock -type f -name 'recovery.img' | head -n 1 || true)
+              if [ -n "$found" ] && [ -s "$found" ]; then
+                echo "Extracted: $found"
+                if [ "$found" != "stock/recovery.img" ]; then
+                  mv "$found" stock/recovery.img
                 fi
+                extracted=1
+                break
               fi
               rm -rf stock/*
             done
