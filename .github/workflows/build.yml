@@ -72,17 +72,33 @@ jobs:
           echo "Downloading: $FOX_URL"
           curl -fL "$FOX_URL" -o stock/download
           if file stock/download | grep -qi zip; then
-            unzip -l stock/download
-            entry=$(unzip -Z1 stock/download | grep -E '(^|/)recovery\.img$' | head -n1 || true)
-            if [ -z "$entry" ]; then
-              entry=$(unzip -Z1 stock/download | grep -E '\.img$' | head -n1 || true)
-            fi
-            if [ -z "$entry" ]; then
-              echo "::error::No .img found inside downloaded zip"
+            found=0
+            for depth in 1 2 3 4 5; do
+              echo "=== Zip depth $depth ==="
+              unzip -l stock/download
+              entry=$(unzip -Z1 stock/download | grep -E '(^|/)recovery\.img$' | head -n1 || true)
+              if [ -z "$entry" ]; then
+                entry=$(unzip -Z1 stock/download | grep -E '\.img$' | head -n1 || true)
+              fi
+              if [ -n "$entry" ]; then
+                echo "Extracting: $entry"
+                unzip -p stock/download "$entry" > stock/recovery.img
+                found=1
+                break
+              fi
+              nested=$(unzip -Z1 stock/download | grep -E '\.zip$' | head -n1 || true)
+              if [ -z "$nested" ]; then
+                echo "::error::No .img found inside downloaded zip"
+                exit 1
+              fi
+              echo "Unpacking nested zip: $nested"
+              unzip -p stock/download "$nested" > stock/nested.zip
+              mv stock/nested.zip stock/download
+            done
+            if [ "$found" -ne 1 ]; then
+              echo "::error::Exceeded max nested zip depth without finding .img"
               exit 1
             fi
-            echo "Extracting: $entry"
-            unzip -p stock/download "$entry" > stock/recovery.img
           else
             mv stock/download stock/recovery.img
           fi
