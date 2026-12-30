@@ -213,6 +213,8 @@ pub fn installed_props(slot: Slot) -> Result<HashMap<String, String>> {
     if !slot.is_ab() {
         let mut props: HashMap<String, String> = skyward_sys::props(BOOT_PROPS).into_iter().collect();
         for path in [
+            "/mnt/system/system/build.prop",
+            "/mnt/system/build.prop",
             "/system/build.prop",
             "/vendor/default.prop",
             "/vendor/build.prop",
