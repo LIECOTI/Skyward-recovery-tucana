@@ -115,17 +115,14 @@ jobs:
             extracted=0
             for u in "${urls[@]}"; do
               echo "Trying: $u"
-              curl -fSL --retry 3 --connect-timeout 20 "$u" | tar -xzv --wildcards '*images/recovery.img' -C stock/ || true
-              found=$(find stock -type f -name 'recovery.img' | head -n 1 || true)
-              if [ -n "$found" ] && [ -s "$found" ]; then
-                echo "Extracted: $found"
-                if [ "$found" != "stock/recovery.img" ]; then
-                  mv "$found" stock/recovery.img
-                fi
+              curl -fSL --retry 3 --connect-timeout 20 "$u" | tar -xzO --wildcards '*images/recovery.img' > stock/recovery.img || true
+              ls -la stock/
+              file stock/recovery.img || true
+              if [ -s stock/recovery.img ]; then
                 extracted=1
                 break
               fi
-              rm -rf stock/*
+              rm -f stock/recovery.img
             done
             if [ "$extracted" -ne 1 ]; then
               echo "::error::Failed to extract images/recovery.img from official MIUI archive."
