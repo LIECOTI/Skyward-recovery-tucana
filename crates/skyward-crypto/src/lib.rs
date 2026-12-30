@@ -40,6 +40,17 @@ impl<'a> Service<'a> {
         Ok(Service::Keymaster(keymaster::Keymaster::open(hardware)?))
     }
 
+    /// What hardware and version the key service reports.
+    pub fn hardware(&self) -> anyhow::Result<keymint::Hardware> {
+        match self {
+            Service::KeyMint(service) => service.hardware(),
+            Service::Keymaster(service) => {
+                let hw = service.hardware()?;
+                Ok(keymint::Hardware { version: 4, security_level: hw.security_level, name: hw.name, author: hw.author })
+            }
+        }
+    }
+
     /// Turn a key that only the storage hardware can use into the form it
     /// takes for this start of the phone.
     pub fn ephemeral_storage_key(&self, key: &[u8]) -> anyhow::Result<Vec<u8>> {
