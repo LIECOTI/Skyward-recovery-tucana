@@ -1,0 +1,36 @@
+[device]
+codename = "tucana"
+brand = "Xiaomi"
+model = "Mi Note 10 / Mi CC9 Pro"
+# Standard A-only partition layout (non-retrofit, no dynamic partitions).
+# BOARD_BOOTIMAGE_PARTITION_SIZE = 134217728 (128 MiB)
+# BOARD_RECOVERYIMAGE_PARTITION_SIZE = 134217728 (128 MiB)
+# BOARD_CACHEIMAGE_PARTITION_SIZE = 402653184 (384 MiB)
+# BOARD_DTBOIMG_PARTITION_SIZE = 33554432 (32 MiB)
+# BOARD_FLASH_BLOCK_SIZE = 262144
+# boot/recovery image header_version = 2 (with DTB)
+ab = false
+soc = { hans = "骁龙®730G移动平台", hant = "Snapdragon® 730G 行動平台", en = "Snapdragon® 730G Mobile Platform" }
+os_version_prop = "ro.build.version.incremental"
+
+[display]
+# 6.47-inch curved AMOLED, 19.5:9, 1080x2340 (~398 ppi).
+width = 1080
+height = 2340
+density = 400
+diagonal = 6.47
+
+# Android 10 / 11 keep kernel modules in /vendor/lib/modules.
+[modules]
+sources = ["vendor"]
+
+# Recovery runs from the ramdisk, so system can be mounted via recovery.fstab.
+[partitions]
+mounted = ["system"]
+
+# Baseband settings and sensor calibration partitions for Xiaomi SDM7150.
+[backup]
+efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+
+[update]
+server = "https://update.miui.com/updates/miotaV3.php"

@@ -1,0 +1,208 @@
+name: Build
+
+# Builds Skyward Recovery for Xiaomi Mi Note 10 / Mi CC9 Pro (tucana)
+# entirely on GitHub Actions (standard A-only layout, header v2, 128 MiB).
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      stock_url:
+        description: "Official MIUI Fastboot .tgz or direct stock recovery.img URL (optional)"
+        required: false
+        default: "https://cdnorg.d.miui.com/V13.0.2.0.RFDMIXM/tucana_global_images_V13.0.2.0.RFDMIXM_20220908.0000.00_11.0_global_feef0e8faf.tgz"
+      stock_version:
+        description: "Stock MIUI version label for output filename"
+        required: false
+        default: "V13.0.2.0.RFDMIXM"
+      partition_size:
+        description: "Recovery partition size in bytes (BOARD_RECOVERYIMAGE_PARTITION_SIZE)"
+        required: false
+        default: "134217728"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  DEVICE: tucana
+  API_LEVEL: "28"
+  DEFAULT_STOCK_URL: "https://cdnorg.d.miui.com/V13.0.2.0.RFDMIXM/tucana_global_images_V13.0.2.0.RFDMIXM_20220908.0000.00_11.0_global_feef0e8faf.tgz"
+  DEFAULT_STOCK_VERSION: "V13.0.2.0.RFDMIXM"
+  DEFAULT_PARTITION_SIZE: "134217728"
+
+jobs:
+  tools:
+    name: Build recovery binary and packer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build the recovery service for the phone (aarch64, API 28)
+        run: cargo ndk -t arm64-v8a --platform "$API_LEVEL" build --locked --release -p skyward
+      - name: Build the second system's first program, static
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo ndk -t arm64-v8a --platform "$API_LEVEL" build --locked --release -p skyward-system-init --target-dir target/system-init
+      - name: Build the packer
+        run: cargo build --locked --release -p skyward-pack
+      - name: Gather binaries
+        run: |
+          mkdir -p tools
+          cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
+          cp target/system-init/aarch64-linux-android/release/system-init tools/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools
+          path: tools/
+          if-no-files-found: error
+          retention-days: 1
+
+  recovery:
+    name: Pack Skyward Recovery for tucana
+    needs: [tools]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools
+          path: tools
+      - name: Install packing dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lz4 zip curl tar
+          chmod +x tools/skyward tools/skyward-pack
+      - name: Resolve build parameters
+        id: params
+        env:
+          INPUT_URL: ${{ inputs.stock_url }}
+          INPUT_VER: ${{ inputs.stock_version }}
+          INPUT_SIZE: ${{ inputs.partition_size }}
+        run: |
+          url="${INPUT_URL:-$DEFAULT_STOCK_URL}"
+          ver="${INPUT_VER:-$DEFAULT_STOCK_VERSION}"
+          size="${INPUT_SIZE:-$DEFAULT_PARTITION_SIZE}"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "partition_size=$size" >> "$GITHUB_OUTPUT"
+      - name: Restore cached stock recovery.img
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: stock/recovery.img
+          key: stock-recovery-tucana-${{ steps.params.outputs.version }}
+      - name: Extract official MIUI stock recovery.img
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          STOCK_URL: ${{ steps.params.outputs.url }}
+        run: |
+          mkdir -p stock
+          if [[ "$STOCK_URL" == *.img ]]; then
+            echo "Downloading direct recovery image: $STOCK_URL"
+            curl -fSL --retry 3 "$STOCK_URL" -o stock/recovery.img
+          else
+            echo "Streaming images/recovery.img from official Fastboot archive..."
+            urls=("$STOCK_URL")
+            if [[ "$STOCK_URL" == *"cdnorg.d.miui.com"* ]]; then
+              urls+=("${STOCK_URL/cdnorg.d.miui.com/bigota.d.miui.com}")
+            fi
+            extracted=0
+            for u in "${urls[@]}"; do
+              echo "Trying: $u"
+              if curl -fSL --retry 3 --connect-timeout 20 "$u" | tar -xz --wildcards '*/images/recovery.img' --strip-components=2 -C stock/; then
+                if [ -s stock/recovery.img ]; then
+                  extracted=1
+                  break
+                fi
+              fi
+              rm -f stock/recovery.img
+            done
+            if [ "$extracted" -ne 1 ]; then
+              echo "::error::Failed to extract images/recovery.img from official MIUI archive."
+              exit 1
+            fi
+          fi
+          ls -lh stock/recovery.img
+          sha256sum stock/recovery.img
+      - name: Inspect stock recovery header
+        run: tools/skyward-pack list stock/recovery.img | head -n 40
+      - name: Pack Skyward recovery image
+        id: pack
+        env:
+          STOCK_VER: ${{ steps.params.outputs.version }}
+          PART_SIZE: ${{ steps.params.outputs.partition_size }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            ver="$GITHUB_REF_NAME"
+          else
+            ver="${GITHUB_SHA::7}"
+          fi
+          name="skyward-$ver-$DEVICE-$STOCK_VER"
+          mkdir -p out
+          pack() {
+            tools/skyward-pack recovery \
+              --stock stock/recovery.img \
+              --binary tools/skyward \
+              --system-init tools/system-init \
+              --config "devices/$DEVICE.toml" \
+              --font "$1" \
+              --mono resources/fonts/KirkMono-Regular.ttf \
+              --mono-license resources/fonts/KirkMono-OFL.txt \
+              --partition-size "$PART_SIZE" \
+              --out "out/$name.img"
+          }
+          if ! pack resources/fonts/MiSansVF.ttf; then
+            echo "Full font did not fit, subsetting font..."
+            python3 -m pip install --quiet fonttools
+            chmod +x scripts/subset-font.sh
+            pack "$(./scripts/subset-font.sh | tail -1)"
+          fi
+          ls -lh "out/$name.img"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Zip recovery image and compute SHA256
+        working-directory: out
+        env:
+          NAME: ${{ steps.pack.outputs.name }}
+        run: |
+          zip -9 "$NAME.zip" "$NAME.img"
+          sha256sum "$NAME.img" "$NAME.zip" > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: |
+            out/${{ steps.pack.outputs.name }}.zip
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: [recovery]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: skyward-*
+          path: images
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip_file=$(ls images/skyward-"$GITHUB_REF_NAME"-tucana-*.zip)
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Skyward $GITHUB_REF_NAME (tucana)" \
+            --generate-notes \
+            "$zip_file#Xiaomi Mi Note 10 / Mi CC9 Pro (tucana)" \
+            images/SHA256SUMS
