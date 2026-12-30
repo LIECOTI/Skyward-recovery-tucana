@@ -204,9 +204,9 @@ fn main() -> Result<()> {
             let bytes = img.to_bytes()?;
             let raw_stock = std::fs::read(&stock).with_context(|| format!("read {}", stock.display()))?;
             let rollback_index = match avb::stock_rollback_index(&raw_stock) {
-                Ok(idx) => idx,
-                Err(_) if third_party || given.is_some() => 0,
-                Err(e) => return Err(e).with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display())),
+                Some(idx) => idx,
+                None if third_party || given.is_some() => 0,
+                None => anyhow::bail!("{} has no vbmeta image the rollback index is read of", stock.display()),
             };
             write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes), rollback_index)?)
         }
