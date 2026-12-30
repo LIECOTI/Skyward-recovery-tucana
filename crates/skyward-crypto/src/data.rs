@@ -112,7 +112,7 @@ fn open(service: &Service) -> Result<Opened> {
         (entries, mapped, true)
     } else {
         let device = skyward_block::fstab::device(entry)?;
-        (entries, device, false)
+        (entries, PathBuf::from(device), false)
     };
     let mounted = (|| -> Result<(Option<Checked>, String)> {
         // A phone that names the partition once per filesystem it might
