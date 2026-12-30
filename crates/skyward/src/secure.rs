@@ -92,7 +92,11 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
     let from = bundle(RUNTIME_BUNDLE)?
         .map(|at| at.join(BUNDLE_LOADER))
         .filter(|p| p.is_file())
-        .with_context(|| format!("the installed system carries no {RUNTIME_BUNDLE}, which holds the loader its own programs ask for"))?;
+        .or_else(|| [
+            PathBuf::from("/mnt/system/system/bin/linker64"),
+            PathBuf::from("/system/bin/linker64"),
+        ].into_iter().find(|p| p.is_file()))
+        .with_context(|| format!("the installed system carries no {RUNTIME_BUNDLE} or linker64"))?;
     let dir = loader.parent().expect("the loader is in a directory");
     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
     // Made under the recovery's own umask the folder is root's alone, and
