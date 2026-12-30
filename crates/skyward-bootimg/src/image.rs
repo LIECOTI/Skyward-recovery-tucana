@@ -124,14 +124,25 @@ impl BootImage {
                 header.kernel_size = u32::try_from(self.kernel.len()).context("kernel size")?;
                 header.ramdisk_size = u32::try_from(self.ramdisk.len()).context("ramdisk size")?;
                 header.second_bootloader_size = u32::try_from(self.second.len()).context("second bootloader size")?;
+                let page = self.header.page_size();
+                let dtbo_offset = if self.recovery_dtbo.is_empty() {
+                    0
+                } else {
+                    (page
+                        + self.kernel.len().div_ceil(page) * page
+                        + self.ramdisk.len().div_ceil(page) * page
+                        + self.second.len().div_ceil(page) * page) as u64
+                };
                 let (has_dtbo, has_dtb) = match &mut header.versioned {
                     HeaderV0Versioned::V0 => (false, false),
-                    HeaderV0Versioned::V1 { recovery_dtbo_size, .. } => {
+                    HeaderV0Versioned::V1 { recovery_dtbo_size, recovery_dtbo_addr, .. } => {
                         *recovery_dtbo_size = u32::try_from(self.recovery_dtbo.len()).context("recovery DTBO size")?;
+                        *recovery_dtbo_addr = dtbo_offset;
                         (true, false)
                     }
-                    HeaderV0Versioned::V2 { recovery_dtbo_size, dtb_size, .. } => {
+                    HeaderV0Versioned::V2 { recovery_dtbo_size, recovery_dtbo_addr, dtb_size, .. } => {
                         *recovery_dtbo_size = u32::try_from(self.recovery_dtbo.len()).context("recovery DTBO size")?;
+                        *recovery_dtbo_addr = dtbo_offset;
                         *dtb_size = u32::try_from(self.dtb.len()).context("DTB size")?;
                         (true, true)
                     }
