@@ -249,8 +249,12 @@ impl<'a> Keymaster<'a> {
         let operation = match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => operation,
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
+                let mut upgrade_params = Vec::new();
+                if !app_id.is_empty() {
+                    upgrade_params.push(Parameter::bytes(TAG_APPLICATION_ID, app_id));
+                }
                 let renewed = self
-                    .upgrade(key_blob, &gcm_params(app_id, nonce))
+                    .upgrade(key_blob, &upgrade_params)
                     .context("renew the key for the firmware running now")?;
                 self.begin(&renewed, app_id, nonce, note)?
             }
