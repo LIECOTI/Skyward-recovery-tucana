@@ -223,11 +223,35 @@ fn command(s: &Service, who: &Credentials) -> Command {
     if !s.libraries.is_empty() {
         cmd.env("LD_LIBRARY_PATH", s.libraries.join(":"));
     }
+    let use_system_linker = s.path.starts_with("/mnt/system/") && Path::new("/mnt/system/system/bin/linker64").is_file();
     let who = who.clone();
     // Only system calls run between the fork and the exec, on what was
     // worked out before it.
-    unsafe { cmd.pre_exec(move || who.take_on()) };
+    unsafe {
+        cmd.pre_exec(move || {
+            if use_system_linker {
+                use_mounted_system_linker()?;
+            }
+            who.take_on()
+        })
+    };
     cmd
+}
+
+/// Bind-mount `/mnt/system/system/bin/linker64` over `/system/bin/linker64`
+/// inside a private mount namespace so pre-APEX binaries from `/mnt/system`
+/// (e.g. Android 9 `hwservicemanager`) run with their matching dynamic linker
+/// without altering the recovery's own mount namespace.
+fn use_mounted_system_linker() -> io::Result<()> {
+    let done = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) };
+    done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
+    let root = b"/\0".as_ptr().cast();
+    let none: *const libc::c_char = std::ptr::null();
+    done(unsafe { libc::mount(none, root, none, libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) })?;
+    let src = b"/mnt/system/system/bin/linker64\0".as_ptr().cast();
+    let dst = b"/system/bin/linker64\0".as_ptr().cast();
+    done(unsafe { libc::mount(src, dst, none, libc::MS_BIND, std::ptr::null()) })?;
+    Ok(())
 }
 
 /// Lock in memory every file the running programs have mapped or open on
