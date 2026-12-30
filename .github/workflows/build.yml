@@ -22,6 +22,7 @@ env:
   CARGO_TERM_COLOR: always
   DEVICE: tucana
   PARTITION_SIZE: "134217728"
+  DEFAULT_FOX_URL: "https://github.com/LIECOTI/tucana-orangefox/releases/download/BETA1/OrangeFox-Tucana-Retrofit.zip"
 
 jobs:
   tools:
@@ -64,16 +65,24 @@ jobs:
         run: chmod +x tools/skyward tools/skyward-pack tools/system-init
       - name: Download OrangeFox base recovery.img
         env:
-          FOX_URL: ${{ inputs.fox_url || vars.FOX_RECOVERY_URL }}
+          FOX_URL: ${{ inputs.fox_url || vars.FOX_RECOVERY_URL || env.DEFAULT_FOX_URL }}
         run: |
-          if [ -z "$FOX_URL" ]; then
-            echo "::error::Set repository variable FOX_RECOVERY_URL or pass workflow_dispatch input fox_url pointing to OrangeFox tucana recovery.img (or .zip)"
-            exit 1
-          fi
+          set -euo pipefail
           mkdir -p stock
+          echo "Downloading: $FOX_URL"
           curl -fL "$FOX_URL" -o stock/download
           if file stock/download | grep -qi zip; then
-            unzip -p stock/download recovery.img > stock/recovery.img
+            unzip -l stock/download
+            entry=$(unzip -Z1 stock/download | grep -E '(^|/)recovery\.img$' | head -n1 || true)
+            if [ -z "$entry" ]; then
+              entry=$(unzip -Z1 stock/download | grep -E '\.img$' | head -n1 || true)
+            fi
+            if [ -z "$entry" ]; then
+              echo "::error::No .img found inside downloaded zip"
+              exit 1
+            fi
+            echo "Extracting: $entry"
+            unzip -p stock/download "$entry" > stock/recovery.img
           else
             mv stock/download stock/recovery.img
           fi
