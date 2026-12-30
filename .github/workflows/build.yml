@@ -1,0 +1,109 @@
+name: Build Retrofit (OrangeFox base)
+
+on:
+  push:
+    branches: ["retrofit-*"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      fox_url:
+        description: Direct HTTPS URL to OrangeFox tucana recovery.img (or .zip containing recovery.img)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  DEVICE: tucana
+  PARTITION_SIZE: "134217728"
+
+jobs:
+  tools:
+    name: Build the recovery service and the packer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Build the recovery service for the phone
+        run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
+      - name: Build the second system's first program, static
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
+      - name: Build the packer
+        run: cargo build --release -p skyward-pack
+      - name: Gather them
+        run: |
+          mkdir tools
+          cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
+          cp target/system-init/aarch64-linux-android/release/system-init tools/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tools
+          path: tools/
+          if-no-files-found: error
+          retention-days: 1
+
+  recovery:
+    name: Pack Skyward 0.6.1 (retrofit) on OrangeFox for tucana
+    needs: [tools]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools
+          path: tools
+      - name: Make the tools runnable
+        run: chmod +x tools/skyward tools/skyward-pack tools/system-init
+      - name: Download OrangeFox base recovery.img
+        env:
+          FOX_URL: ${{ inputs.fox_url || vars.FOX_RECOVERY_URL }}
+        run: |
+          if [ -z "$FOX_URL" ]; then
+            echo "::error::Set repository variable FOX_RECOVERY_URL or pass workflow_dispatch input fox_url pointing to OrangeFox tucana recovery.img (or .zip)"
+            exit 1
+          fi
+          mkdir -p stock
+          curl -fL "$FOX_URL" -o stock/download
+          if file stock/download | grep -qi zip; then
+            unzip -p stock/download recovery.img > stock/recovery.img
+          else
+            mv stock/download stock/recovery.img
+          fi
+          ls -lh stock/recovery.img
+      - name: Pack the recovery
+        id: pack
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
+          name="skyward-0.6.1-retrofit-$version-$DEVICE"
+          mkdir -p out
+          tools/skyward-pack recovery \
+            --stock stock/recovery.img \
+            --binary tools/skyward \
+            --system-init tools/system-init \
+            --config "devices/$DEVICE.toml" \
+            --font resources/fonts/MiSansVF.ttf \
+            --mono resources/fonts/KirkMono-Regular.ttf \
+            --mono-license resources/fonts/KirkMono-OFL.txt \
+            --third-party \
+            --partition-size "$PARTITION_SIZE" \
+            --out "out/$name.img"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Zip the image
+        working-directory: out
+        env:
+          NAME: ${{ steps.pack.outputs.name }}
+        run: zip -9 "$NAME.zip" "$NAME.img"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ steps.pack.outputs.name }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
