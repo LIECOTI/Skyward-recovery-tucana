@@ -1503,9 +1503,9 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
             surface.rest()?;
             rested_at = Some(Instant::now());
         } else if rested_at.is_some_and(|at| at.elapsed() >= REST) {
-            // Rested long enough, the display goes off: the panel and the
-            // display processor feeding it stop drawing power.
-            surface.turn_off()?;
+            // On tucana (kernel 4.14 AMOLED), powering the panel down via
+            // surface.turn_off() can fail to wake back up reliably. Keep the
+            // OLED blacked out with backlight = 0 for instant wake.
             rested_at = None;
         }
         // A page at rest draws the rows it has yet to while nothing else
