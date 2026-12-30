@@ -105,7 +105,15 @@ pub struct Opened {
 /// until that user's key is let in as well. A partition that does not
 /// mount leaves no device behind.
 fn open(service: &Service) -> Result<Opened> {
-    let (entries, mapped) = map(service)?;
+    let entries = skyward_block::fstab::read(MOUNT)?;
+    let entry = entries.first().with_context(|| format!("the phone's own table says nothing about {MOUNT}"))?;
+    let (entries, mapped, dm_created) = if entry.extra("metadata_encryption").is_some() {
+        let (entries, mapped) = map(service)?;
+        (entries, mapped, true)
+    } else {
+        let device = skyward_block::fstab::device(entry)?;
+        (entries, device, false)
+    };
     let mounted = (|| -> Result<(Option<Checked>, String)> {
         // A phone that names the partition once per filesystem it might
         // hold mounts it with the entry of the one it holds.
@@ -121,9 +129,13 @@ fn open(service: &Service) -> Result<Opened> {
     })();
     match mounted {
         Ok((checked, filesystem)) => Ok(Opened { mapped, filesystem, checked }),
-        Err(e) => match dm::remove(MAPPED) {
-            Ok(()) => Err(e),
-            Err(r) => Err(e.context(format!("removing {MAPPED} afterwards failed too: {r:#}"))),
+        Err(e) => if dm_created {
+            match dm::remove(MAPPED) {
+                Ok(()) => Err(e),
+                Err(r) => Err(e.context(format!("removing {MAPPED} afterwards failed too: {r:#}"))),
+            }
+        } else {
+            Err(e)
         },
     }
 }
