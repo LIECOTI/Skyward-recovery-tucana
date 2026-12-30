@@ -85,6 +85,19 @@ fn look(name: &str, bin: &Path, system_bin: &Path) -> Result<Tool, Missing> {
     }
 }
 
+#[cfg(target_os = "android")]
+fn use_mounted_system_linker() -> std::io::Result<()> {
+    let done = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+    done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
+    let root = b"/\0".as_ptr().cast();
+    let none: *const libc::c_char = std::ptr::null();
+    done(unsafe { libc::mount(none, root, none, libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) })?;
+    let src = b"/mnt/system/system/bin/linker64\0".as_ptr().cast();
+    let dst = b"/system/bin/linker64\0".as_ptr().cast();
+    done(unsafe { libc::mount(src, dst, none, libc::MS_BIND, std::ptr::null()) })?;
+    Ok(())
+}
+
 impl Tool {
     /// Run the program with `args` and give how it ended.
     pub fn run(&self, args: &[String]) -> Result<Ran> {
@@ -92,6 +105,13 @@ impl Tool {
         command.args(args);
         if !self.libraries.is_empty() {
             command.env("LD_LIBRARY_PATH", self.libraries.join(":"));
+        }
+        #[cfg(target_os = "android")]
+        if self.program.starts_with("/mnt/system/") && Path::new("/mnt/system/system/bin/linker64").is_file() {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                command.pre_exec(|| use_mounted_system_linker());
+            }
         }
         let out = command.output().with_context(|| format!("run {}", self.describe(args)))?;
         let status = out.status.code().with_context(|| format!("{} ended with {}", self.describe(args), out.status))?;
