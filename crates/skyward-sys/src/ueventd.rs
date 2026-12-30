@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 /// Where the phone keeps the rules for its own device nodes, and the names
 /// its own partitions give to the accounts those rules name.
-pub const RULE_FILES: [&str; 2] = ["/vendor/etc/ueventd.rc", "/odm/etc/ueventd.rc"];
+pub const RULE_FILES: [&str; 4] = ["/vendor/etc/ueventd.rc", "/odm/etc/ueventd.rc", "/vendor/ueventd.rc", "/odm/ueventd.rc"];
 pub const PASSWD_FILES: [&str; 2] = ["/vendor/etc/passwd", "/odm/etc/passwd"];
 pub const GROUP_FILES: [&str; 2] = ["/vendor/etc/group", "/odm/etc/group"];
 
