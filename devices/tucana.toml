@@ -26,7 +26,7 @@ sources = ["vendor"]
 
 # Recovery runs from the ramdisk, so system can be mounted via recovery.fstab.
 [partitions]
-mounted = ["system"]
+mounted = ["system", "vendor"]
 
 # Baseband settings and sensor calibration partitions for Xiaomi SDM7150.
 [backup]

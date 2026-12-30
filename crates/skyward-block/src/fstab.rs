@@ -108,7 +108,11 @@ pub fn device(entry: &Entry) -> Result<String> {
 /// of the recovery service mounted does, is taken as it is.
 pub fn mount(name: &str) -> Result<PathBuf> {
     let entry = partition(name)?.with_context(|| format!("the phone's own table does not mount {name}"))?;
-    let at = PathBuf::from(&entry.mount_point);
+    let at = if entry.mount_point == "/" {
+        PathBuf::from(format!("/mnt/{name}"))
+    } else {
+        PathBuf::from(&entry.mount_point)
+    };
     if crate::mount::is_mount_point(&at)? {
         return Ok(at);
     }
